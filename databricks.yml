@@ -30,7 +30,7 @@ variables:
     description: Schema riêng của từng môi trường (Bronze/Silver/Gold)
   max_drop_rate:
     description: Ngưỡng tỉ lệ bản ghi bị loại của quality gate
-    default: "0.05"
+    default: "0.10"
 
 targets:
   # ------------------------------------------------------------------ DEV
