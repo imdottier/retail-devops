@@ -26,6 +26,7 @@ STATUS_MAP: dict[str, str] = {
     "canceled": "canceled",
     "cancelled": "canceled",
     "unavailable": "unavailable",
+    "returned": "returned",
 }
 
 UNKNOWN_STATUS = "unknown"
