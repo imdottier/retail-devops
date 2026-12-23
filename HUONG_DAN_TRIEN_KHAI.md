@@ -234,7 +234,7 @@ Tài khoản lớp đã có OIDC provider và IAM role ở dòng 4 và 6. Học 
 Trong thư mục project, chạy lệnh sau để sinh các policy JSON. Thay số tài khoản và chuỗi sau `--sub-prefix` bằng Account ID của bạn và giá trị `GITHUB_SUB_PREFIX` ở Bước 3.
 
 ```powershell
-python scripts/render_aws_policies.py --account-id 123456789012 --region us-east-1 --sub-prefix "repo:<owner>/retail-devops"
+python3 scripts/render_aws_policies.py --account-id 541253215789 --region us-east-1 --sub-prefix "repo:imdottier@167455366/retail-devops@1505088500"
 ```
 
 Script ghi ba file vào thư mục `aws/policies/out/` trên máy của bạn.
@@ -286,6 +286,39 @@ Làm lại thêm **2 lần** với 2 bucket còn lại. Chỉ khác nhau ở cá
 
 Nếu S3 báo tên đã được dùng, đối chiếu Account ID và kiểm tra danh sách bucket trong tài khoản lớp. Nếu bucket đúng tên, đúng vùng và đã được cấp cho bài thực hành, dùng lại bucket đó. Nếu bucket thuộc tài khoản khác, báo giảng viên để thống nhất tên dùng trong IAM, GitHub Variables và Athena. [Quy tắc đặt tên bucket S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html)
 
+```
+ACCOUNT_ID=tungdt103
+REGION=us-east-1
+
+# 1. Create the 3 buckets (ACLs disabled & Block Public Access are on by default in S3)
+for NAME in landing artifacts serving; do
+  BUCKET="${ACCOUNT_ID}-retail-devops-${NAME}"
+  aws s3api create-bucket --bucket "$BUCKET" --region "$REGION"
+
+  # Explicitly enforce defaults (optional, matches console table)
+  aws s3api put-public-access-block \
+    --bucket "$BUCKET" \
+    --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+
+  aws s3api put-bucket-ownership-controls \
+    --bucket "$BUCKET" \
+    --ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'
+
+  # Optional tag: project=retail_devops
+  aws s3api put-bucket-tagging \
+    --bucket "$BUCKET" \
+    --tagging 'TagSet=[{Key=project,Value=retail_devops}]'
+done
+
+# 2. Enable versioning ONLY on artifacts
+aws s3api put-bucket-versioning \
+  --bucket "${ACCOUNT_ID}-retail-devops-artifacts" \
+  --versioning-configuration Status=Enabled
+
+# 3. Verify all 3 buckets exist
+aws s3 ls | grep "${ACCOUNT_ID}-retail-devops-"
+```
+
 ### 4.3 Tạo thư mục landing và quy tắc dọn file cũ
 
 **a) Tạo các thư mục**
@@ -294,6 +327,24 @@ Nếu S3 báo tên đã được dùng, đối chiếu Account ID và kiểm tra
 2. Mở `orders/` và dùng **Create folder** để tạo lần lượt `dev`, `staging`, `prod`.
 
 **Kết quả mong đợi:** đường dẫn `orders/` chứa 3 thư mục `dev/`, `prod/`, `staging/`.
+
+```
+# 1. Enable versioning on artifacts
+aws s3api put-bucket-versioning \
+  --bucket tungdt103-retail-devops-artifacts \
+  --versioning-configuration Status=Enabled
+
+# 2. Create orders/dev, orders/staging, orders/prod prefixes in landing
+for ENV in dev staging prod; do
+  aws s3api put-object \
+    --bucket tungdt103-retail-devops-landing \
+    --key "orders/${ENV}/"
+done
+
+# 3. Verify versioning & prefixes
+aws s3api get-bucket-versioning --bucket tungdt103-retail-devops-artifacts
+aws s3 ls s3://tungdt103-retail-devops-landing/orders/
+```
 
 **b) (Khuyến nghị) Tự xoá file thô sau 90 ngày**
 
@@ -350,6 +401,32 @@ Mở secret `retail-devops/databricks` và chọn **Retrieve secret value**. Tro
 Sau khi lưu secret, xoá bản sao token đã dùng ở mục 1.3.
 
 Khi thay token, mở secret, chọn **Retrieve secret value**, bấm **Edit** rồi lưu giá trị mới. Các workflow sẽ đọc token mới ở lần chạy tiếp theo.
+
+```
+SECRET_NAME="tungdt103/retail-devops/databricks"   # or e.g. tungdt103/retail-devops/databricks if required by your class
+DBX_HOST="https://dbc-1da57c20-81d8.cloud.databricks.com"
+
+# Prompt silently so the token isn't saved in shell history
+read -s -p "Databricks token: " DBX_TOKEN
+echo
+
+aws secretsmanager create-secret \
+  --region us-east-1 \
+  --name "$SECRET_NAME" \
+  --description "Databricks Free Edition host + token for GitHub Actions" \
+  --secret-string "$(jq -n --arg h "$DBX_HOST" --arg t "$DBX_TOKEN" '{host: $h, token: $t}')" \
+  --tags Key=project,Value=retail_devops
+
+# Clear token from current shell
+unset DBX_TOKEN
+
+# Verify it was stored correctly
+aws secretsmanager get-secret-value \
+  --region us-east-1 \
+  --secret-id "$SECRET_NAME" \
+  --query SecretString \
+  --output text
+```
 
 ### 4.6 IAM role cho GitHub Actions
 
@@ -498,7 +575,7 @@ cd retail-devops
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt -r requirements-ci.txt
-python scripts/install_git_hooks.py
+python3 scripts/install_git_hooks.py
 ```
 
 (macOS/Linux: `source .venv/bin/activate`)
@@ -510,7 +587,7 @@ python scripts/install_git_hooks.py
 ### 6.2 Đăng nhập Databricks CLI (OAuth, không cần token)
 
 ```powershell
-databricks auth login --host https://dbc-a1b2c3d4-e5f6.cloud.databricks.com
+databricks auth login --host https://dbc-1da57c20-81d8.cloud.databricks.com/
 ```
 
 - Khi CLI hỏi tên profile, nhấn Enter để dùng tên gợi ý.
